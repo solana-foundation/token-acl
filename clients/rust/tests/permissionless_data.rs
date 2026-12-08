@@ -7,14 +7,13 @@
 pub mod program_test;
 
 use litesvm::types::TransactionMetadata;
+use solana_instruction::error::InstructionError;
 use solana_instruction::Instruction;
+use solana_keypair::Keypair;
 use solana_pubkey::Pubkey;
-use solana_sdk::{
-    instruction::InstructionError,
-    signature::Keypair,
-    signer::Signer,
-    transaction::{Transaction, TransactionError},
-};
+use solana_signer::Signer;
+use solana_transaction::Transaction;
+use solana_transaction_error::TransactionError;
 use spl_discriminator::SplDiscriminate;
 use spl_token_2022_interface::{
     extension::StateWithExtensions,
@@ -231,7 +230,7 @@ fn gate_discriminator(op: Op) -> &'static [u8] {
 fn gate_cpi_data(meta: &TransactionMetadata, ix: &Instruction, gate: &Pubkey) -> Vec<Vec<u8>> {
     // LiteSVM reports inner instructions with program ids indexed into the
     // message account keys; rebuild the same message to map them back.
-    let message = solana_sdk::message::Message::new(
+    let message = solana_message::Message::new(
         &[
             solana_compute_budget_interface::ComputeBudgetInstruction::set_compute_unit_limit(
                 1_400_000,

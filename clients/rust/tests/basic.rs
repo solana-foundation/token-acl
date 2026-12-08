@@ -1,7 +1,8 @@
 pub mod program_test;
-use solana_sdk::{
-    program_option::COption, signature::Keypair, signer::Signer, transaction::Transaction,
-};
+use solana_keypair::Keypair;
+use solana_program_option::COption;
+use solana_signer::Signer;
+use solana_transaction::Transaction;
 use spl_token_2022_interface::{
     extension::StateWithExtensions,
     state::{Account, AccountState, Mint},

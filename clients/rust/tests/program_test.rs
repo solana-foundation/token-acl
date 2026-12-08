@@ -1,10 +1,11 @@
 use litesvm::LiteSVM;
 use solana_instruction::{AccountMeta, Instruction};
+use solana_keypair::Keypair;
 use solana_pubkey::Pubkey;
-use solana_sdk::transaction::Transaction;
-use solana_sdk::{signature::Keypair, signer::Signer};
+use solana_signer::Signer;
 use solana_system_interface::instruction::create_account;
 use solana_system_interface::program::ID;
+use solana_transaction::Transaction;
 use spl_associated_token_account_interface::address::get_associated_token_address_with_program_id;
 use spl_associated_token_account_interface::instruction::create_associated_token_account;
 use spl_token_2022_interface::{

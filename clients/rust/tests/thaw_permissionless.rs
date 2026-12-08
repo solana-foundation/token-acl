@@ -1,14 +1,13 @@
 pub mod program_test;
+use solana_instruction::error::InstructionError;
 use solana_instruction::AccountMeta;
-use solana_sdk::{
-    instruction::InstructionError,
-    program_option::COption,
-    program_pack::Pack,
-    signature::Keypair,
-    signer::Signer,
-    transaction::{Transaction, TransactionError},
-};
+use solana_keypair::Keypair;
+use solana_program_option::COption;
+use solana_program_pack::Pack;
+use solana_signer::Signer;
 use solana_system_interface::program::ID as SYSTEM_PROGRAM_ID;
+use solana_transaction::Transaction;
+use solana_transaction_error::TransactionError;
 use spl_associated_token_account_interface::{
     address::get_associated_token_address_with_program_id,
     instruction::create_associated_token_account_idempotent,

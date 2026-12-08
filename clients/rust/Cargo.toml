@@ -29,11 +29,14 @@ solana-program-pack = { workspace = true }
 
 [dev-dependencies]
 litesvm = { workspace = true }
-solana-program-runtime = { workspace = true }
 solana-instruction = { workspace = true }
+solana-keypair = "3.1.2"
+solana-message = "4.0.0"
+solana-signer = "3.0.0"
+solana-transaction = "4.1.5"
+solana-transaction-error = "3.4.0"
 tokio = { version = "^1.20", features = ["rt-multi-thread", "macros"] }
 solana-compute-budget-interface = "3.0.0"
-solana-sdk = { workspace = true }
 spl-discriminator = { workspace = true }
 
 [lib]

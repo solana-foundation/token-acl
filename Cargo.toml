@@ -26,7 +26,7 @@ check-cfg = [
 ]
 
 [workspace.metadata.cli]
-solana = "3.1.10"
+solana = "4.4.2"
 
 
 [workspace.metadata.spellcheck]
@@ -54,7 +54,6 @@ solana-msg = "3.1.0"
 solana-client = "3.1.11"
 solana-program-test = "3.1.8"
 solana-program-entrypoint = "3.1.1"
-solana-program-runtime = "3.1.8"
 solana-program-pack = "3.1.0"
 spl-discriminator = "0.5.2"
 spl-program-error = "0.8.0"
@@ -71,7 +70,7 @@ spl-token-client = { version = "0.18.0" }
 spl-token-interface = { version = "2.0.0" }
 spl-token-2022-interface = { version = "2.1.0" }
 spl-token-metadata-interface = { version = "0.8.0" }
-litesvm = "0.11.0"
+litesvm = "0.18.3"
 thiserror = "2.0"
 num-traits = "0.2"
 num-derive = "0.4"
