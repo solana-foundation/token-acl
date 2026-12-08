@@ -1,11 +1,10 @@
 pub mod program_test;
-use solana_sdk::{
-    instruction::InstructionError,
-    signature::Keypair,
-    signer::Signer,
-    transaction::{Transaction, TransactionError},
-};
+use solana_instruction::error::InstructionError;
+use solana_keypair::Keypair;
+use solana_signer::Signer;
 use solana_system_interface::program::ID as SYSTEM_PROGRAM_ID;
+use solana_transaction::Transaction;
+use solana_transaction_error::TransactionError;
 use spl_token_2022_interface::ID as TOKEN_PROGRAM_ID;
 
 use crate::program_test::TestContext;

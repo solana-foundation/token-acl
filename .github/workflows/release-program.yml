@@ -37,6 +37,12 @@ env:
   PROGRAM_ID: TACLkU6CiCdkQN2MjoyDkVg2yAH9zkxiHDsiztQ52TP
   IDL_PATH: program/idl.json
   REPO_URL: https://github.com/solana-foundation/token-acl
+  # Verified-build image for Agave 4.4.2, whose cargo-build-sbf defaults to
+  # SBPF v3. Clusters reject v0/v1/v2 deployments once SIMD-0500 activates
+  # (already active on devnet and testnet). Pinned by digest because the pinned
+  # solana-verify does not know the 4.4.x images; build-verified and
+  # verify-build must use the same image or the verify PDA will not match.
+  VERIFY_BASE_IMAGE: solanafoundation/solana-verifiable-build@sha256:eee19d9c5ae42a57fff35e66c18508f67a2e61920a26e32412f5f703d5799683
 
 jobs:
   release:
@@ -51,7 +57,7 @@ jobs:
       - name: Install Dependencies
         uses: ./.github/workflows/actions/install-dependencies
         with:
-          solana_version: "3.1.11"
+          solana_version: "4.4.2"
           rust-components: "rustfmt, clippy"
           install-rust: true
 
@@ -96,9 +102,10 @@ jobs:
       # hash matches what remote verifiers rebuild from this repo; a plain
       # `cargo build-sbf` binary would fail verification.
       - name: Run verifiable build
-        uses: solana-foundation/github-actions/build-verified@e2cd34eb09f996b48be7f6daeb8f455094dd6d53 # v0.2.10
+        uses: solana-foundation/github-actions/build-verified@e6ed2eb93c55eca911dbc711fb08683b42926a28 # v0.2.15
         with:
           program: token_acl
+          base-image: ${{ env.VERIFY_BASE_IMAGE }}
 
       # ============================================
       # devnet: direct upgrade by deployer
@@ -170,6 +177,7 @@ jobs:
           network: mainnet
           use-squads: 'true'
           vault-address: ${{ env.SQUADS_VAULT }}
+          base-image: ${{ env.VERIFY_BASE_IMAGE }}
 
       - if: inputs.network == 'mainnet'
         id: export-squads-tx
