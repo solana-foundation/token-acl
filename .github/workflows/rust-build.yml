@@ -25,6 +25,9 @@ jobs:
           rust-components: "rustfmt, clippy"
           install-rust: true
 
+      - name: Check release workflow keeps the crates.io token away from builds
+        run: pnpm run rust:publish:test
+
       - name: Run format check
         run: cargo fmt --all --check
 
