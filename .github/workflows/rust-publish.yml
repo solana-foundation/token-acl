@@ -39,13 +39,15 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  publish:
-    name: Publish Token-ACL crates to crates.io
+  # Everything that compiles code runs here, without any publishing credential:
+  # no `id-token` permission (so no crates.io token can be minted) and no
+  # release environment. `cargo package` performs the same verification build
+  # that `cargo publish` would, so the publish job below can skip it.
+  verify:
+    name: Build, test and verify crate packages
     runs-on: ubuntu-latest
-    environment: release
     permissions:
-      contents: write
-      id-token: write
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -78,6 +80,52 @@ jobs:
       - name: Build CLI
         run : cargo build --package token-acl-cli
 
+      - name: Verify crate packages
+        if: ${{ github.event.inputs.publish-to-crates-io == 'true' }}
+        env:
+          PUBLISH_INTERFACE: ${{ github.event.inputs.publish-token-acl-interface }}
+          PUBLISH_PROGRAM: ${{ github.event.inputs.publish-token-acl }}
+          PUBLISH_CLIENT: ${{ github.event.inputs.publish-token-acl-client }}
+          PUBLISH_CLI: ${{ github.event.inputs.publish-token-acl-cli }}
+        run: |
+          packages=()
+          if [ "$PUBLISH_INTERFACE" = "true" ]; then packages+=(-p token-acl-interface); fi
+          if [ "$PUBLISH_PROGRAM" = "true" ]; then packages+=(-p token-acl); fi
+          if [ "$PUBLISH_CLIENT" = "true" ]; then packages+=(-p token-acl-client); fi
+          if [ "$PUBLISH_CLI" = "true" ]; then packages+=(-p token-acl-cli); fi
+          if [ ${#packages[@]} -eq 0 ]; then
+            echo "No crates selected for publishing; nothing to verify."
+            exit 0
+          fi
+          # Packaging the selected crates together lets Cargo verify each one
+          # against the others as packaged, before any of them is on crates.io.
+          cargo package --locked "${packages[@]}"
+
+  # Holds the publishing credentials, so it must never compile anything: build
+  # scripts and proc macros inherit the environment of the Cargo process that
+  # runs them. Only `cargo publish --no-verify` (package + upload, no build) is
+  # allowed here; scripts/test-publish-token-isolation.mjs enforces this.
+  publish:
+    name: Publish Token-ACL crates to crates.io
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          fetch-depth: 0
+
+      # Same toolchain as the verify job (see actions/install-dependencies).
+      - name: Setup Rust toolchain
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal
+          rustup default 1.97.1
+
       - name: Get current version
         id: version
         run: |
@@ -93,6 +141,7 @@ jobs:
           git push origin --tags
 
       - name: Authenticate with crates.io
+        if: ${{ github.event.inputs.publish-to-crates-io == 'true' }}
         uses: rust-lang/crates-io-auth-action@v1
         id: auth
 
@@ -100,7 +149,7 @@ jobs:
         if: ${{ github.event.inputs.publish-to-crates-io == 'true' && github.event.inputs.publish-token-acl-interface == 'true' }}
         run: |
           echo "📦 Publishing token-acl-interface@${{ steps.version.outputs.version }} to crates.io..."
-          cargo publish -p token-acl-interface --locked
+          cargo publish -p token-acl-interface --locked --no-verify
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
 
@@ -114,7 +163,7 @@ jobs:
         if: ${{ github.event.inputs.publish-to-crates-io == 'true' && github.event.inputs.publish-token-acl == 'true' }}
         run: |
           echo "📦 Publishing token-acl@${{ steps.version.outputs.version }} to crates.io..."
-          cargo publish -p token-acl --locked
+          cargo publish -p token-acl --locked --no-verify
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
 
@@ -122,7 +171,7 @@ jobs:
         if: ${{ github.event.inputs.publish-to-crates-io == 'true' && github.event.inputs.publish-token-acl-client == 'true' }}
         run: |
           echo "📦 Publishing token-acl-client@${{ steps.version.outputs.version }} to crates.io..."
-          cargo publish -p token-acl-client --locked
+          cargo publish -p token-acl-client --locked --no-verify
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
 
@@ -136,7 +185,7 @@ jobs:
         if: ${{ github.event.inputs.publish-to-crates-io == 'true' && github.event.inputs.publish-token-acl-cli == 'true' }}
         run: |
           echo "📦 Publishing token-acl-cli@${{ steps.version.outputs.version }} to crates.io..."
-          cargo publish -p token-acl-cli --locked
+          cargo publish -p token-acl-cli --locked --no-verify
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
 
