@@ -34,6 +34,8 @@ on:
         default: true
         type: boolean
 
+permissions: {}
+
 concurrency:
   group: release-rust
   cancel-in-progress: false
@@ -41,6 +43,10 @@ concurrency:
 jobs:
   publish:
     name: Publish Token-ACL crates to crates.io
+    # Guard against accidental publishes from branches. The security boundary
+    # is the `release` environment's deployment-branch policy + reviewers and
+    # the crates.io trusted-publisher config (bound to that environment).
+    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     environment: release
     permissions:
@@ -48,10 +54,12 @@ jobs:
       id-token: write
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
           fetch-depth: 0
+          # Don't leave the write token in .git/config while build scripts and
+          # tests run; it is passed explicitly to the tag push below.
+          persist-credentials: false
 
       - name: Install Dependencies
         uses: ./.github/workflows/actions/install-dependencies
@@ -59,6 +67,7 @@ jobs:
           solana_version: "4.4.2"
           rust-components: "rustfmt, clippy"
           install-rust: true
+          cache: 'false'
 
       - name: Run format check
         run: cargo fmt --all --check
@@ -82,27 +91,35 @@ jobs:
         id: version
         run: |
           VERSION=$(grep "^version" Cargo.toml | head -1 | sed 's/version = "\(.*\)"/\1/')
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]]; then
+            echo "Refusing unexpected version string: $VERSION" >&2
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "📦 Token-ACL v$VERSION"
 
       - name: Create and push git tags
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git tag "v${{ steps.version.outputs.version }}"
-          git push origin --tags
+          git tag "v${VERSION}"
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "v${VERSION}"
 
       - name: Authenticate with crates.io
-        uses: rust-lang/crates-io-auth-action@v1
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
         id: auth
 
       - name: Publish token-acl-interface to crates.io
         if: ${{ github.event.inputs.publish-to-crates-io == 'true' && github.event.inputs.publish-token-acl-interface == 'true' }}
         run: |
-          echo "📦 Publishing token-acl-interface@${{ steps.version.outputs.version }} to crates.io..."
+          echo "📦 Publishing token-acl-interface@${VERSION} to crates.io..."
           cargo publish -p token-acl-interface --locked
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+          VERSION: ${{ steps.version.outputs.version }}
 
       - name: Wait for token-acl-interface to be available on crates.io
         if: ${{ github.event.inputs.publish-to-crates-io == 'true' && github.event.inputs.publish-token-acl-interface == 'true' }}
@@ -113,18 +130,20 @@ jobs:
       - name: Publish token-acl to crates.io
         if: ${{ github.event.inputs.publish-to-crates-io == 'true' && github.event.inputs.publish-token-acl == 'true' }}
         run: |
-          echo "📦 Publishing token-acl@${{ steps.version.outputs.version }} to crates.io..."
+          echo "📦 Publishing token-acl@${VERSION} to crates.io..."
           cargo publish -p token-acl --locked
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+          VERSION: ${{ steps.version.outputs.version }}
 
       - name: Publish token-acl-client to crates.io
         if: ${{ github.event.inputs.publish-to-crates-io == 'true' && github.event.inputs.publish-token-acl-client == 'true' }}
         run: |
-          echo "📦 Publishing token-acl-client@${{ steps.version.outputs.version }} to crates.io..."
+          echo "📦 Publishing token-acl-client@${VERSION} to crates.io..."
           cargo publish -p token-acl-client --locked
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+          VERSION: ${{ steps.version.outputs.version }}
 
       - name: Wait for token-acl-client to be available on crates.io
         if: ${{ github.event.inputs.publish-to-crates-io == 'true' && github.event.inputs.publish-token-acl-client == 'true' }}
@@ -135,26 +154,30 @@ jobs:
       - name: Publish token-acl-cli to crates.io
         if: ${{ github.event.inputs.publish-to-crates-io == 'true' && github.event.inputs.publish-token-acl-cli == 'true' }}
         run: |
-          echo "📦 Publishing token-acl-cli@${{ steps.version.outputs.version }} to crates.io..."
+          echo "📦 Publishing token-acl-cli@${VERSION} to crates.io..."
           cargo publish -p token-acl-cli --locked
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+          VERSION: ${{ steps.version.outputs.version }}
 
       - name: Create GitHub Release
         if: ${{ github.event.inputs.create-github-release == 'true' }}
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
-            const tagName = `v${{ steps.version.outputs.version }}`;
-            const releaseName = `Token-ACL v${{ steps.version.outputs.version }}`;
+            const version = process.env.VERSION;
+            const tagName = `v${version}`;
+            const releaseName = `Token-ACL v${version}`;
 
             await github.rest.repos.createRelease({
               owner: context.repo.owner,
               repo: context.repo.repo,
               tag_name: tagName,
               name: releaseName,
-              body: `Release of Token-ACL v${{ steps.version.outputs.version }}\n\n**Crates:**\n- token-acl-interface v${{ steps.version.outputs.version }}\n- token-acl v${{ steps.version.outputs.version }}\n- token-acl-client v${{ steps.version.outputs.version }}\n- token-acl-cli v${{ steps.version.outputs.version }}`,
+              body: `Release of Token-ACL v${version}\n\n**Crates:**\n- token-acl-interface v${version}\n- token-acl v${version}\n- token-acl-client v${version}\n- token-acl-cli v${version}`,
               draft: false,
               prerelease: false,
             });
@@ -162,41 +185,48 @@ jobs:
             console.log(`✅ Created release: ${releaseName}`);
 
       - name: Publish summary
+        env:
+          VERSION: ${VERSION}
+          IN_PUBLISH: ${{ inputs.publish-to-crates-io }}
+          IN_TOKEN_ACL: ${{ inputs.publish-token-acl }}
+          IN_CLIENT: ${{ inputs.publish-token-acl-client }}
+          IN_CLI: ${{ inputs.publish-token-acl-cli }}
+          IN_RELEASE: ${{ inputs.create-github-release }}
         run: |
-          echo "## 🎉 Token-ACL Crates Published" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "**Version**: \`${{ steps.version.outputs.version }}\`" >> $GITHUB_STEP_SUMMARY
-          echo "**Crates**:" >> $GITHUB_STEP_SUMMARY
-          echo "- \`token-acl-interface\`" >> $GITHUB_STEP_SUMMARY
-          echo "- \`token-acl\`" >> $GITHUB_STEP_SUMMARY
-          echo "- \`token-acl-client\`" >> $GITHUB_STEP_SUMMARY
-          echo "- \`token-acl-cli\`" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "**Tags**:" >> $GITHUB_STEP_SUMMARY
-          echo "- \`v${{ steps.version.outputs.version }}\` (generic)" >> $GITHUB_STEP_SUMMARY
-          echo "- \`token-acl-interface-v${{ steps.version.outputs.version }}\`" >> $GITHUB_STEP_SUMMARY
-          echo "- \`token-acl-v${{ steps.version.outputs.version }}\`" >> $GITHUB_STEP_SUMMARY
-          echo "- \`token-acl-client-v${{ steps.version.outputs.version }}\`" >> $GITHUB_STEP_SUMMARY
-          echo "- \`token-acl-cli-v${{ steps.version.outputs.version }}\`" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          if [ "${{ github.event.inputs.publish-to-crates-io }}" == "true" ]; then
-            echo "✅ Published to crates.io:" >> $GITHUB_STEP_SUMMARY
-            echo "- https://crates.io/crates/token-acl-interface/${{ steps.version.outputs.version }}" >> $GITHUB_STEP_SUMMARY
-            if [ "${{ github.event.inputs.publish-token-acl }}" == "true" ]; then
-              echo "- https://crates.io/crates/token-acl/${{ steps.version.outputs.version }}" >> $GITHUB_STEP_SUMMARY
+          echo "## 🎉 Token-ACL Crates Published" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "**Version**: \`${VERSION}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "**Crates**:" >> "$GITHUB_STEP_SUMMARY"
+          echo "- \`token-acl-interface\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- \`token-acl\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- \`token-acl-client\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- \`token-acl-cli\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "**Tags**:" >> "$GITHUB_STEP_SUMMARY"
+          echo "- \`v${VERSION}\` (generic)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- \`token-acl-interface-v${VERSION}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- \`token-acl-v${VERSION}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- \`token-acl-client-v${VERSION}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- \`token-acl-cli-v${VERSION}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$IN_PUBLISH" == "true" ]; then
+            echo "✅ Published to crates.io:" >> "$GITHUB_STEP_SUMMARY"
+            echo "- https://crates.io/crates/token-acl-interface/${VERSION}" >> "$GITHUB_STEP_SUMMARY"
+            if [ "$IN_TOKEN_ACL" == "true" ]; then
+              echo "- https://crates.io/crates/token-acl/${VERSION}" >> "$GITHUB_STEP_SUMMARY"
             fi
-            if [ "${{ github.event.inputs.publish-token-acl-client }}" == "true" ]; then
-              echo "- https://crates.io/crates/token-acl-client/${{ steps.version.outputs.version }}" >> $GITHUB_STEP_SUMMARY
+            if [ "$IN_CLIENT" == "true" ]; then
+              echo "- https://crates.io/crates/token-acl-client/${VERSION}" >> "$GITHUB_STEP_SUMMARY"
             fi
-            if [ "${{ github.event.inputs.publish-token-acl-cli }}" == "true" ]; then
-              echo "- https://crates.io/crates/token-acl-cli/${{ steps.version.outputs.version }}" >> $GITHUB_STEP_SUMMARY
+            if [ "$IN_CLI" == "true" ]; then
+              echo "- https://crates.io/crates/token-acl-cli/${VERSION}" >> "$GITHUB_STEP_SUMMARY"
             fi
           else
-            echo "⏭️ Skipped crates.io publish (dry run)" >> $GITHUB_STEP_SUMMARY
+            echo "⏭️ Skipped crates.io publish (dry run)" >> "$GITHUB_STEP_SUMMARY"
           fi
-          echo "" >> $GITHUB_STEP_SUMMARY
-          if [ "${{ github.event.inputs.create-github-release }}" == "true" ]; then
-            echo "✅ GitHub release created: https://github.com/${{ github.repository }}/releases/tag/v${{ steps.version.outputs.version }}" >> $GITHUB_STEP_SUMMARY
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$IN_RELEASE" == "true" ]; then
+            echo "✅ GitHub release created: https://github.com/${GITHUB_REPOSITORY}/releases/tag/v${VERSION}" >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "⏭️ Skipped GitHub release creation" >> $GITHUB_STEP_SUMMARY
+            echo "⏭️ Skipped GitHub release creation" >> "$GITHUB_STEP_SUMMARY"
           fi

@@ -6,6 +6,13 @@ on:
   pull_request:
     branches: [master]
 
+# PR code is untrusted: read-only token, no OIDC (id-token), no secrets.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -13,10 +20,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          fetch-depth: 0
+          persist-credentials: false
 
       - name: Install Dependencies
         uses: ./.github/workflows/actions/install-dependencies
@@ -41,4 +47,4 @@ jobs:
         run: pnpm run clients:rust:test
 
       - name: Build CLI
-        run : cargo build --package token-acl-cli
+        run: cargo build --package token-acl-cli

@@ -1,0 +1,15 @@
+version: 2
+updates:
+  # Keep SHA-pinned actions current. The cooldown gives the ecosystem time to
+  # spot and yank a compromised release before we pick it up.
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/workflows/actions/install-dependencies
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions:
+        patterns: ['*']

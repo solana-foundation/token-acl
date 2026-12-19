@@ -24,9 +24,7 @@ on:
         type: string
         default: '100000'
 
-permissions:
-  id-token: write
-  contents: read
+permissions: {}
 
 concurrency:
   group: release-program-${{ inputs.network }}
@@ -47,12 +45,21 @@ env:
 jobs:
   release:
     name: Release token_acl (${{ inputs.network }})
+    # Mainnet releases only from master. This is a guard against accidental
+    # releases, not a security boundary: a dispatch from another branch runs
+    # that branch's copy of this file. The real boundary is the Doppler
+    # identity's OIDC subject/claim rules.
+    if: inputs.network != 'mainnet' || github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    permissions:
+      id-token: write
+      contents: read
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Install Dependencies
         uses: ./.github/workflows/actions/install-dependencies
@@ -60,6 +67,7 @@ jobs:
           solana_version: "4.4.2"
           rust-components: "rustfmt, clippy"
           install-rust: true
+          cache: 'false'
 
       - name: Install verifiable build deps
         uses: solana-foundation/github-actions/setup-all@e2cd34eb09f996b48be7f6daeb8f455094dd6d53 # v0.2.10
@@ -198,21 +206,29 @@ jobs:
         run: rm -f /tmp/deployer.json
 
       - name: Summary
+        env:
+          NETWORK: ${{ inputs.network }}
+          BUFFER_MAINNET: ${{ steps['prepare-squads-release'].outputs.buffer }}
+          IDL_BUFFER: ${{ steps['prepare-squads-release'].outputs['metadata-buffer'] }}
+          SQUADS_TX: ${{ steps['export-squads-tx'].outputs.tx }}
+          BUFFER_DEVNET: ${{ steps.write-buffer.outputs.buffer }}
         run: |
-          echo "## Release: ${{ env.PROGRAM }} (${{ inputs.network }})" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "- Program: \`${{ env.PROGRAM_ID }}\`" >> $GITHUB_STEP_SUMMARY
-          echo "- Commit: \`${{ github.sha }}\`" >> $GITHUB_STEP_SUMMARY
-          if [ "${{ inputs.network }}" = "mainnet" ]; then
-            echo "- Buffer: \`${{ steps['prepare-squads-release'].outputs.buffer }}\`" >> $GITHUB_STEP_SUMMARY
-            echo "- IDL buffer: \`${{ steps['prepare-squads-release'].outputs['metadata-buffer'] }}\`" >> $GITHUB_STEP_SUMMARY
-            echo "- Buffer authority: \`${{ env.SQUADS_VAULT }}\`" >> $GITHUB_STEP_SUMMARY
-            echo "- Combined transaction (base58, verify PDA + IDL metadata write + program upgrade in one):" >> $GITHUB_STEP_SUMMARY
-            echo '```' >> $GITHUB_STEP_SUMMARY
-            echo "${{ steps['export-squads-tx'].outputs.tx }}" >> $GITHUB_STEP_SUMMARY
-            echo '```' >> $GITHUB_STEP_SUMMARY
-            echo "- **Action required**: import the combined transaction into the Squads transaction builder, then approve and execute" >> $GITHUB_STEP_SUMMARY
-            echo "- CI keypair role: fee payer and buffer writer only; it does not need Squads membership" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "- Buffer: \`${{ steps.write-buffer.outputs.buffer }}\`" >> $GITHUB_STEP_SUMMARY
-          fi
+          {
+            echo "## Release: ${PROGRAM} (${NETWORK})"
+            echo ""
+            echo "- Program: \`${PROGRAM_ID}\`"
+            echo "- Commit: \`${GITHUB_SHA}\`"
+            if [ "$NETWORK" = "mainnet" ]; then
+              echo "- Buffer: \`${BUFFER_MAINNET}\`"
+              echo "- IDL buffer: \`${IDL_BUFFER}\`"
+              echo "- Buffer authority: \`${SQUADS_VAULT}\`"
+              echo "- Combined transaction (base58, verify PDA + IDL metadata write + program upgrade in one):"
+              echo '```'
+              echo "${SQUADS_TX}"
+              echo '```'
+              echo "- **Action required**: import the combined transaction into the Squads transaction builder, then approve and execute"
+              echo "- CI keypair role: fee payer and buffer writer only; it does not need Squads membership"
+            else
+              echo "- Buffer: \`${BUFFER_DEVNET}\`"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
