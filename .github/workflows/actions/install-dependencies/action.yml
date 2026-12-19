@@ -21,20 +21,24 @@ inputs:
     description: "Solana version to install (leave empty to skip)"
     required: false
     default: ""
+  cache:
+    description: "Use the pnpm store cache if `true`. Release workflows set `false` so a poisoned cache can never reach a job that holds deploy or publish credentials."
+    required: false
+    default: 'true'
 
 runs:
   using: composite
   steps:
     - name: Setup pnpm
-      uses: pnpm/action-setup@v4
+      uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
       with:
         version: 10.20.0
 
     - name: Setup Node.js
-      uses: actions/setup-node@v4
+      uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
       with:
         node-version: ${{ inputs.version }}
-        cache: pnpm
+        cache: ${{ inputs.cache == 'true' && 'pnpm' || '' }}
 
     - name: Install dependencies
       shell: bash
@@ -43,11 +47,11 @@ runs:
     - name: Set Rust version
       shell: bash
       run: |
-        echo "RUST_VERSION=1.97.1" >> $GITHUB_ENV
+        echo "RUST_VERSION=1.97.1" >> "$GITHUB_ENV"
 
     - name: Setup Rust toolchain
       if: inputs.install-rust == 'true'
-      uses: dtolnay/rust-toolchain@master
+      uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
       with:
         components: ${{ inputs.rust-components }}
         toolchain: ${{ env.RUST_VERSION }}
@@ -55,11 +59,19 @@ runs:
     - name: Setup Solana version environment variable
       if: inputs.solana_version != ''
       shell: bash
-      run: |
-        echo "SOLANA_VERSION=${{ inputs.solana_version }}" >> $GITHUB_ENV
+      env:
+        SOLANA_VERSION_INPUT: ${{ inputs.solana_version }}
+      # Validated before it is written to GITHUB_ENV, so it cannot inject
+      # extra variables (e.g. LD_PRELOAD / NODE_OPTIONS) into later steps.
+      run: | # zizmor: ignore[github-env]
+        if ! [[ "$SOLANA_VERSION_INPUT" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          echo "Invalid solana_version: $SOLANA_VERSION_INPUT" >&2
+          exit 1
+        fi
+        echo "SOLANA_VERSION=${SOLANA_VERSION_INPUT}" >> "$GITHUB_ENV"
 
     - name: Install Solana
       if: inputs.solana_version != ''
-      uses: solana-foundation/github-actions/setup-all@v0.2.7
+      uses: solana-foundation/github-actions/setup-all@c6bdbee471a1a4f40490af635e9af66071d36853 # v0.2.7
       with:
         solana_version: ${{ inputs.solana_version }}

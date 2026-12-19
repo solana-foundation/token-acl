@@ -18,14 +18,22 @@ on:
 env:
   DO_NOT_TRACK: '1'
 
-permissions:
-  contents: write
-  pull-requests: write
-  id-token: write
+permissions: {}
+
+concurrency:
+  group: publish-packages
+  cancel-in-progress: false
 
 jobs:
   build-and-publish-to-npm:
+    # Guard against accidental publishes from branches; the security boundary
+    # is npm trusted publishing scoped to this workflow (+ an environment).
+    if: github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      id-token: write
     defaults:
       run:
         working-directory: clients/js
@@ -34,10 +42,16 @@ jobs:
       NPM_CONFIG_PROVENANCE: true
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        # Credentials stay persisted: changesets/action pushes the version
+        # branch with them.
+        with:
+          persist-credentials: true # zizmor: ignore[artipacked]
 
       - name: Install Dependencies
         uses: ./.github/workflows/actions/install-dependencies
+        with:
+          cache: 'false'
 
       - name: Install TS dependencies
         shell: bash
@@ -55,7 +69,7 @@ jobs:
       - name: Create Changesets Pull Request or Trigger an npm Publish
         if: env.RELEASE_TYPE == 'regular'
         id: changesets
-        uses: changesets/action@v1
+        uses: changesets/action@a45c4d594aa4e2c509dc14a9f2b3b67ba3780d0d # v1.9.0
         with:
           createGithubReleases: true
         env:
@@ -65,13 +79,17 @@ jobs:
       - name: Choose final step
         if: env.RELEASE_TYPE == 'regular'
         id: build-step-decider
+        env:
+          HAS_CHANGESETS: ${{ steps.changesets.outputs.hasChangesets }}
         run: |
-          echo "step-name=${{ steps.changesets.outputs.hasChangesets == 'false' && 'publish' || 'build' }}" >> "$GITHUB_OUTPUT"
+          if [ "$HAS_CHANGESETS" = "false" ]; then step=publish; else step=build; fi
+          echo "step-name=$step" >> "$GITHUB_OUTPUT"
 
       - name: Run final step
         if: env.RELEASE_TYPE == 'regular'
-        run: pnpm ${{ steps.build-step-decider.outputs.step-name }}
+        run: pnpm "$STEP_NAME"
         env:
+          STEP_NAME: ${{ steps.build-step-decider.outputs.step-name }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
